@@ -1,0 +1,77 @@
+# Instala / diagnostica o vigia na VPS sem ninguém entrar nela.
+# Disparo manual (Actions > vigia-vps > Run workflow). Só o dono do repo pode disparar.
+#   diagnosticar: só lê. Corre autodescoberta + checagem numa pasta temporária, nada fica instalado.
+#   instalar:     instala/atualiza scripts, timers e segredos; faz o 1.º backup e a 1.ª checagem.
+# Segredos (Settings > Secrets and variables > Actions):
+#   obrigatórios: VPS_HOST, VPS_USER, VPS_SSH_KEY (chave privada só para isto), VPS_SSH_KNOWN_HOSTS
+#   opcionais:    TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ALERTA_WEBHOOK_URL, HC_SAUDE_URL, HC_BACKUP_URL,
+#                 HC_VERIFICA_URL, AGE_RECIPIENT, RCLONE_DESTINO, RCLONE_CONF (conteúdo do rclone.conf)
+name: vigia-vps
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: diagnosticar (só lê) ou instalar
+        type: choice
+        options: [diagnosticar, instalar]
+        default: diagnosticar
+permissions:
+  contents: read
+concurrency: vigia-vps
+jobs:
+  vps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes locais do vigia
+        run: vigia/testes/correr.sh
+      - name: Preparar SSH (host key fixa, sem confiar à primeira)
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          test -n "$KEY" && test -n "$KNOWN" || { echo "::error::faltam VPS_SSH_KEY / VPS_SSH_KNOWN_HOSTS"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_vigia && chmod 600 ~/.ssh/id_vigia
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+      - name: Executar na VPS
+        env:
+          ACAO: ${{ inputs.acao }}
+          HOST: ${{ secrets.VPS_HOST }}
+          USER_: ${{ secrets.VPS_USER }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERTA_WEBHOOK_URL: ${{ secrets.ALERTA_WEBHOOK_URL }}
+          HC_SAUDE_URL: ${{ secrets.HC_SAUDE_URL }}
+          HC_BACKUP_URL: ${{ secrets.HC_BACKUP_URL }}
+          HC_VERIFICA_URL: ${{ secrets.HC_VERIFICA_URL }}
+          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          RCLONE_DESTINO: ${{ secrets.RCLONE_DESTINO }}
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          SSH="ssh -i $HOME/.ssh/id_vigia -o StrictHostKeyChecking=yes -o BatchMode=yes $USER_@$HOST"
+          SUDO=""; [ "$USER_" = root ] || SUDO="sudo -n"
+          tmp=$($SSH mktemp -d)
+          tar -C vigia -czf - . | $SSH "tar -C $tmp -xzf -"
+          if [ "$ACAO" = diagnosticar ]; then
+            $SSH "$SUDO env VIGIA_AUTO_CONF=$tmp/auto.env VIGIA_CONF=/nao VIGIA_SEGREDOS=/nao VIGIA_ESTADO=$tmp/estado VIGIA_LOG=$tmp/log VIGIA_SEM_ENVIO=1 bash -c '$tmp/bin/descobrir.sh; echo; $tmp/bin/saude.sh'" | tee saida.txt || true
+          else
+            # segredos vão por stdin, nunca pela linha de comando
+            { for v in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ALERTA_WEBHOOK_URL HC_SAUDE_URL HC_BACKUP_URL HC_VERIFICA_URL AGE_RECIPIENT RCLONE_DESTINO; do
+                printf '%s=%q\n' "$v" "${!v}"; done; } |
+              $SSH "$SUDO install -d -m 700 /etc/hour-vigia && $SUDO tee /etc/hour-vigia/vigia.segredos.env >/dev/null && $SUDO chmod 600 /etc/hour-vigia/vigia.segredos.env"
+            if [ -n "$RCLONE_CONF" ]; then
+              printf '%s\n' "$RCLONE_CONF" | $SSH "$SUDO install -d -m 700 /root/.config/rclone && $SUDO tee /root/.config/rclone/rclone.conf >/dev/null && $SUDO chmod 600 /root/.config/rclone/rclone.conf"
+            fi
+            $SSH "$SUDO bash $tmp/instalar.sh" | tee saida.txt
+          fi
+          $SSH "$SUDO rm -rf -- $tmp"
+      - name: Resumo
+        if: always()
+        run: |
+          { echo '```'; grep -E '^(CRITICO|ALERTA|INFO|VIGIA_|== )' saida.txt 2>/dev/null || echo "sem saída"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Limpar chave
+        if: always()
+        run: rm -f ~/.ssh/id_vigia

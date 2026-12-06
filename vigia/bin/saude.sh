@@ -53,13 +53,15 @@ checar_systemd() {
 }
 
 checar_urls() {
-  # VIGIA_URLS="https://exemplo/health=200 http://127.0.0.1:8080/=200"
-  local item url esperado cod
+  # VIGIA_URLS="https://exemplo/health=200 http://127.0.0.1:8080/=2xx3xx"  (código exato ou classes Nxx)
+  local item url esperado cod cod_ok
   for item in ${VIGIA_URLS:-}; do
     url="${item%=*}"; esperado="${item##*=}"
     cod=$(curl -ks -o /dev/null -m 10 -w '%{http_code}' "$url") || true
     [[ -n "$cod" ]] || cod=000
-    [[ "$cod" == "$esperado" ]] && registrar OK "url_${url}" "HTTP $cod" || registrar CRITICO "url_${url}" "esperado $esperado, recebido $cod"
+    if [[ "$esperado" == *xx* && "$cod" != 000 ]]; then [[ "$esperado" == *"${cod:0:1}xx"* ]] && cod_ok=1 || cod_ok=0
+    else [[ "$cod" == "$esperado" ]] && cod_ok=1 || cod_ok=0; fi
+    (( cod_ok )) && registrar OK "url_${url}" "HTTP $cod" || registrar CRITICO "url_${url}" "esperado $esperado, recebido $cod"
   done
 }
 

@@ -2,11 +2,15 @@
 # Funções partilhadas pelos scripts do vigia. Carregar com: . "$(dirname "$0")/../lib/comum.sh"
 set -euo pipefail
 
+# Ordem: autodescoberta -> ajustes manuais -> segredos (o último ganha).
+VIGIA_AUTO_CONF="${VIGIA_AUTO_CONF:-/etc/hour-vigia/vigia.auto.env}"
 VIGIA_CONF="${VIGIA_CONF:-/etc/hour-vigia/vigia.env}"
-if [[ -r "$VIGIA_CONF" ]]; then
+VIGIA_SEGREDOS="${VIGIA_SEGREDOS:-/etc/hour-vigia/vigia.segredos.env}"
+for _f in "$VIGIA_AUTO_CONF" "$VIGIA_CONF" "$VIGIA_SEGREDOS"; do
   # shellcheck disable=SC1090
-  . "$VIGIA_CONF"
-fi
+  [[ -r "$_f" ]] && . "$_f"
+done
+unset _f
 
 VIGIA_ESTADO="${VIGIA_ESTADO:-/var/lib/hour-vigia}"
 VIGIA_LOG="${VIGIA_LOG:-/var/log/hour-vigia/vigia.log}"
