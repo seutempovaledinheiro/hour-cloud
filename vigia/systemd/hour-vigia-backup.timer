@@ -1,0 +1,8 @@
+[Unit]
+Description=Hour vigia: backup às 03:15 (hora da VPS)
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=10min
+Persistent=true
+[Install]
+WantedBy=timers.target

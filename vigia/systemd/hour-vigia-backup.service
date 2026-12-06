@@ -1,0 +1,8 @@
+[Unit]
+Description=Hour vigia: backup diário
+[Service]
+Type=oneshot
+ExecStart=/opt/hour-vigia/bin/backup.sh
+ExecStartPost=/opt/hour-vigia/bin/verificar-backup.sh
+Nice=15
+IOSchedulingClass=idle

@@ -1,0 +1,8 @@
+[Unit]
+Description=Hour vigia: checagem de saúde e segurança
+[Service]
+Type=oneshot
+ExecStart=/opt/hour-vigia/bin/saude.sh
+# saúde 1/2 = alertas, não falha da unidade
+SuccessExitStatus=1 2
+Nice=10

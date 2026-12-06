@@ -1,0 +1,5 @@
+[Unit]
+Description=Hour vigia: reverificação do último backup
+[Service]
+Type=oneshot
+ExecStart=/opt/hour-vigia/bin/verificar-backup.sh
